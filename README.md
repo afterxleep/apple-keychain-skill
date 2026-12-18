@@ -38,4 +38,4 @@ Apple revises these pages. If a page is newer than the date listed, re-check the
 
 ## Status
 
-The Swift wrapper in the skill has been reviewed against the docs but not yet compiled. Build it in your project before relying on it.
+The Swift wrapper in the skill type-checks with Swift 6.4 for macOS and iOS, in both Swift 5 and Swift 6 language modes. It has not been run against a live keychain as part of this repo, so test it in your own signed app.
