@@ -2,7 +2,17 @@
 
 A skill that teaches coding agents to use the Apple Keychain without wrecking your day.
 
-Agents get the keychain wrong in the same few ways. They build unsigned or ad hoc, so macOS treats every rebuild as a new app and asks for your password again. They skip the one flag that selects the modern keychain, so items land in the old one with its per-app dialogs. They guess at access groups. The result is dozens of password prompts, "Always Allow" that never sticks, items that vanish between builds, and error -34018.
+```bash
+npx skills add afterxleep/apple-keychain-skill
+```
+
+Works with Claude Code, Codex, Cursor and the other agents the [skills CLI](https://github.com/vercel-labs/skills) supports.
+
+## Why
+
+Agents get the keychain wrong in the same few ways. They build unsigned or ad hoc, so macOS treats every rebuild as a new app and asks for your password again. They skip the one flag that selects the modern keychain, so items land in the old one with its per-app dialogs. They guess at access groups.
+
+The result is dozens of password prompts, "Always Allow" that never sticks, items that vanish between builds, and error -34018.
 
 This skill makes the agent find the real cause first, then fix it at the source.
 
@@ -15,20 +25,20 @@ This skill makes the agent find the real cause first, then fix it at the source.
 - **Explicit access groups** for anything shared between an app and its extensions or helpers.
 - **Stop and ask** when a step needs something only you have: a certificate, a password, a click on Always Allow.
 
-It also covers command-line tools and daemons that cannot use the modern keychain, tests, Touch ID items, signing prompts on build machines, migrating old items, and a symptom-to-cause table.
+It also covers command-line tools and daemons that cannot use the modern keychain, tests, Touch ID items, signing prompts on build machines, release builds that fail where Debug works, migrating old items, and a symptom-to-cause table.
 
-## Install
+## Install options
 
-One command, for Claude Code, Codex, Cursor and the other agents the [skills CLI](https://github.com/vercel-labs/skills) supports:
-
-```bash
-npx skills add afterxleep/apple-keychain-skill
-```
-
-It asks which agents to install for and whether to install for this project or globally. To skip the questions:
+The command at the top asks which agents to install for, and whether to install for this project or for all of them. To skip the questions and install globally:
 
 ```bash
 npx skills add afterxleep/apple-keychain-skill --skill apple-keychain -g
+```
+
+To look before installing:
+
+```bash
+npx skills add afterxleep/apple-keychain-skill --list
 ```
 
 ### By hand
@@ -44,12 +54,18 @@ cp -R apple-keychain-skill/skills/apple-keychain ~/.claude/skills/
 
 For agents without a skills folder, point them at the file from your `AGENTS.md` or paste it into the project instructions.
 
+## Use it
+
+The skill loads on its own when an agent is about to write or debug keychain code, or when you describe the symptoms. To force it, say so: "use the apple-keychain skill and find out why this app asks for my password on every build".
+
 ## Sources
 
-Every rule traces back to Apple's own documentation and developer forum posts from Apple's Developer Technical Support, listed at the bottom of the skill with the revision dates they were checked against. Last checked: 2026-12-18.
+Every rule traces back to Apple's own documentation and to developer forum posts from Apple's Developer Technical Support. They are listed at the bottom of the skill with the revision dates they were checked against. Last checked: 2026-12-18.
 
 Apple revises these pages. If a page is newer than the date listed, re-check the section that leans on it.
 
 ## Status
 
 The Swift wrapper in the skill type-checks with Swift 6.4 for macOS and iOS, in both Swift 5 and Swift 6 language modes. It has not been run against a live keychain as part of this repo, so test it in your own signed app.
+
+Found a rule that is wrong or out of date? Open an issue with the Apple page that says otherwise.
