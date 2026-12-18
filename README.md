@@ -19,13 +19,27 @@ It also covers command-line tools and daemons that cannot use the modern keychai
 
 ## Install
 
-The skill is a single file: [`apple-keychain/SKILL.md`](apple-keychain/SKILL.md).
+One command, for Claude Code, Codex, Cursor and the other agents the [skills CLI](https://github.com/vercel-labs/skills) supports:
+
+```bash
+npx skills add afterxleep/apple-keychain-skill
+```
+
+It asks which agents to install for and whether to install for this project or globally. To skip the questions:
+
+```bash
+npx skills add afterxleep/apple-keychain-skill --skill apple-keychain -g
+```
+
+### By hand
+
+The skill is a single file: [`skills/apple-keychain/SKILL.md`](skills/apple-keychain/SKILL.md).
 
 Copy the `apple-keychain` folder into your agent's skills directory. For Claude Code that is `~/.claude/skills/` for all projects, or `.claude/skills/` inside one repo.
 
 ```bash
 git clone https://github.com/afterxleep/apple-keychain-skill.git
-cp -R apple-keychain-skill/apple-keychain ~/.claude/skills/
+cp -R apple-keychain-skill/skills/apple-keychain ~/.claude/skills/
 ```
 
 For agents without a skills folder, point them at the file from your `AGENTS.md` or paste it into the project instructions.
