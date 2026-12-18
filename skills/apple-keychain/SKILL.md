@@ -14,6 +14,8 @@ So the fix is rarely inside the SecItem call. It is: target the data protection 
 
 Work in this order: diagnose (1), pick the keychain (2), fix signing (3), then code (4 onward). Do not patch code before step 1 has told you which failure you have.
 
+Working on iOS, iPadOS, tvOS, watchOS or visionOS? Sections 6, 9 and 10 are Mac-only. Read section 12 before section 1, because the diagnose commands differ there.
+
 ## 1. Diagnose before touching code
 
 ```bash
@@ -156,7 +158,7 @@ Rules the wrapper encodes, and why:
 - In code the group is the full string with the team prefix (`ABCDE12345.com.example.shared`). Do not hardcode the team ID: put `$(AppIdentifierPrefix)com.example.shared` in an Info.plist key and read it from the bundle.
 - Asking for a group the app does not belong to returns -34018 on add and "not found" on read.
 - Sharing only works inside one team.
-- **Do not use an app group as a keychain access group on the Mac.** Apple's own pages disagree on whether it works, and where it does it depends on a profile validating every entitlement. Use `keychain-access-groups`.
+- **On the Mac, do not use an app group as a keychain access group.** It only works when a profile validates every entitlement the app claims, and Apple's older pages still call it unsupported. Use `keychain-access-groups`. On iOS it works (section 12).
 - **An unauthorized app group breaks the keychain.** If a Mac app claims `com.apple.security.application-groups` and no profile authorizes that claim, the app still launches but macOS clears its "entitlements validated" flag, and the data protection keychain then fails even though the keychain entitlements look right. For new code use a `group.` ID registered to the team so the profile can authorize it. To check, the user runs `sudo launchctl procinfo $(pgrep MyApp)` and looks for `entitlements validated` under code signing info.
 - Setting `kSecAttrSynchronizable` (iCloud Keychain) also selects the data protection keychain and is part of the item's identity. Decide once per item and never flip it.
 
@@ -179,16 +181,18 @@ When data protection is not an option, prompts are avoided by keeping the progra
 - Put storage behind a protocol (`SecretStore`) with the keychain implementation and an in-memory fake. Unit tests use the fake.
 - Real keychain tests go in an Xcode test target hosted in an app (General > Host Application) that carries the entitlements. Use a unique service name per test run and delete in teardown.
 - UI tests: pass credentials through launch arguments or a file the app prefers over the keychain, instead of pre-seeding the keychain.
-- iOS: keychain items may survive deleting the app, and Apple does not document or guarantee it either way. Never depend on it. To avoid picking up stale tokens after a reinstall, clear the app's items on first launch, tracked with a UserDefaults flag. Simulator reset: `xcrun simctl keychain <device> reset`.
+- iOS Simulator: wipe a simulator's keychain between runs with `xcrun simctl keychain <device> reset`. More on iOS in section 12.
 
 ## 8. Touch ID and Face ID items
 
 - `SecAccessControl` (`.userPresence`, `.biometryCurrentSet`) requires the data protection keychain. Without the flag on macOS it fails with -34018.
+- Create the access control with `kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly` unless there is a reason not to. Such an item cannot be saved without a device passcode, becomes unavailable if the passcode is removed, never syncs to iCloud and does not move to a new device. `.userPresence` falls back to the passcode when biometrics are not available.
 - With no context supplied, each protected read creates its own authentication and prompts. To prompt once: create one `LAContext`, pass it as `kSecUseAuthenticationContext` on every call, and keep it alive. Apple documents that an already-authenticated context succeeds without asking again.
 - `touchIDAuthenticationAllowableReuseDuration` is about reusing a recent device unlock, not about reusing your context. Do not rely on it to suppress prompts between reads.
 - The robust design is still one protected item (or one query) read once and kept in memory. There is an unanswered developer report of separate items prompting separately even with a shared context.
 - Read protected items only on an explicit user action, never implicitly at launch or in a loop.
-- To check for an item without prompting, query with an `LAContext` whose `interactionNotAllowed` is true and treat `errSecInteractionNotAllowed` as "exists, needs authentication". Apple documents the property only briefly, so test this on the target OS before relying on it.
+- To search without ever prompting, add `kSecUseAuthenticationUI: kSecUseAuthenticationUISkip` to the query. Protected items are skipped silently.
+- To learn whether a protected item exists, query with an `LAContext` whose `interactionNotAllowed` is true and treat `errSecInteractionNotAllowed` as "exists, needs authentication". Apple documents that property only briefly, so test it on the target OS before relying on it.
 
 ## 9. Prompts that belong to the build machine, not the app
 
@@ -221,14 +225,57 @@ Do it once, at launch, guarded by a UserDefaults flag so a denied prompt does no
 | -25308 interaction not allowed | Locked, or item not available in this state | Keep the item, retry, check accessibility |
 | Item visible in Keychain Access under "login" | Written without the flag | Section 4, then section 10 |
 | Extension cannot see the app's item | Group missing on one target, or default group used | Section 5 |
+| -34018 on the iOS Simulator only | App ID missing from the simulated entitlements inside the binary | Section 12 |
+| -25308 on iOS in the background or right after a reboot | Item is "when unlocked", or the device has not been unlocked since boot | Section 12 |
+| Signed out after moving to a new iPhone | A `ThisDeviceOnly` item did not migrate | Expected. Section 12 |
+| Items gone after a team change or app transfer | Access groups depend on the App ID prefix | Section 12 |
 
 For launch failures, this shows the reason: `log show --last 5m --predicate 'subsystem == "com.apple.ManagedClient" AND category == "ProvisioningProfiles"'`.
 
-## 12. Done means
+## 12. iOS, iPadOS, tvOS, watchOS and visionOS
+
+There is one keychain here, the data protection one, and no per-app password dialog. The failures are different: missing entitlements, the wrong access group, and reads while the device is locked. Sections 4, 5, 7 and 8 apply unchanged. Keep `kSecUseDataProtectionKeychain` in the code: these platforms ignore it, and the same code then works on the Mac.
+
+**Diagnose**
+
+- Device build: `codesign --display --entitlements - MyApp.app`. The App ID key is `application-identifier`, with no `com.apple.` prefix (a Mac Catalyst app carries both). The profile sits at `MyApp.app/embedded.mobileprovision`; dump it with `security cms -D -i`.
+- Simulator build: `codesign` shows only `get-task-allow`, and that is normal. The entitlements the simulator uses are stored inside the binary: `otool -s __TEXT __entitlements -V MyApp.app/MyApp`. If the App ID is missing there, the keychain returns -34018 on the simulator. Check this first when a build made with signing switched off fails on the simulator only.
+- On these platforms every entitlement must be authorized by the profile. There are no exceptions as on the Mac. Let automatic signing manage it.
+- Adding a throwaway keychain group to get a simulator working changes the default group, so items land somewhere else. Remove it before shipping.
+
+**Extensions and app groups**
+
+- Every extension (widget, share, notification service, watch app) has its own App ID and so its own default group. An item the app saved without naming a group is invisible to them. Use one shared group on every target and pass it explicitly (section 5).
+- On iOS an app group (`group.com.example.suite`) also works as a keychain access group without being listed under `keychain-access-groups`. It has no team prefix and can never be the default group, so always pass it explicitly.
+
+**Locked devices and background work**
+
+- The default accessibility is "when unlocked". Anything that runs while the device is locked (push handling, background refresh, location updates) gets -25308. Give those items `kSecAttrAccessibleAfterFirstUnlock` when adding them.
+- Even then the app can be launched after a reboot before the user has unlocked once. Handle -25308 by backing off and retrying. Never treat it as "signed out" and never delete.
+- Do not check `isProtectedDataAvailable` first and then read. The state can change in between. Make the call and handle the error.
+
+**Backups, new phones and reinstalls**
+
+- Accessibility values ending in `ThisDeviceOnly` stay on the device: not in iCloud Keychain, and not carried to a new device from a backup. "Not found" on a restored phone is expected for those, so treat it as signed out.
+- Keychain items may survive deleting the app. Apple does not document or guarantee it either way, so never depend on it. To avoid picking up a stale token after a reinstall, clear the app's items on first launch, tracked with a UserDefaults flag.
+
+**Face ID**
+
+- Add `NSFaceIDUsageDescription` to Info.plist whenever an item is protected with biometrics. Without it the system will not let the app use Face ID. Touch ID needs no such string.
+- Set the explanation shown on the sheet through `localizedReason` on the `LAContext` passed with the query.
+- In the Simulator, enroll and trigger matches from the Features menu to test both outcomes.
+
+**Team changes and app transfers**
+
+- Items in `keychain-access-groups` and App ID groups depend on the App ID prefix. Changing the prefix or transferring the app to another team makes them unreachable. Before either, ship a version that moves items into an app-group keychain group, which survives the move, and give users time to run it.
+- Test keychain changes as an update, not a fresh install: install the shipping version, create items, then run the new build over it.
+
+## 13. Done means
 
 - [ ] `codesign --display -vv` on the built product shows a TeamIdentifier and no `adhoc`; the designated requirement has no `cdhash`.
 - [ ] Entitlements on the built product show the App ID and the expected groups with a real team prefix, a profile is embedded, and the profile authorizes each of them.
 - [ ] The same holds for the Release or notarized build.
+- [ ] On iOS: tested as an update over the previous build, and on a locked device for anything that runs in the background.
 - [ ] A search of the codebase finds SecItem calls only inside the wrapper, and `kSecUseDataProtectionKeychain` on all of them.
 - [ ] Build twice, launch twice: zero dialogs, and the second launch reads what the first one wrote.
 - [ ] `security find-generic-password -s <service>` no longer finds the app's item.
@@ -249,6 +296,7 @@ Checked against Apple's pages on 2026-12-18. Revision dates are the ones Apple s
 - Configuring keychain sharing: https://developer.apple.com/documentation/xcode/configuring-keychain-sharing
 - Restricting keychain item accessibility: https://developer.apple.com/documentation/security/restricting-keychain-item-accessibility
 - kSecUseAuthenticationContext: https://developer.apple.com/documentation/security/ksecuseauthenticationcontext
+- Accessing Keychain Items with Face ID or Touch ID: https://developer.apple.com/documentation/localauthentication/accessing-keychain-items-with-face-id-or-touch-id
 - TN3125, Inside Code Signing: Provisioning Profiles (rev. 2024-02-06): https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles
 - TN3127, Inside Code Signing: Requirements (rev. 2024-04-02): https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements
 - Signing a daemon with a restricted entitlement: https://developer.apple.com/documentation/xcode/signing-a-daemon-with-a-restricted-entitlement
@@ -257,4 +305,6 @@ Checked against Apple's pages on 2026-12-18. Revision dates are the ones Apple s
 - Resolving Code Signing Crashes on Launch (rev. 2024-02-20): https://developer.apple.com/forums/thread/706427
 - Resolving errSecInternalComponent errors during code signing (rev. 2026-07-06): https://developer.apple.com/forums/thread/712005
 - App Groups: macOS vs iOS (rev. 2025-02-25): https://developer.apple.com/forums/thread/721701
+- App ID Prefix Change and Keychain Access (rev. 2026-04-07): https://developer.apple.com/forums/thread/706128
+- Error -34018 calling SecItemCopyMatching, simulator entitlements: https://developer.apple.com/forums/thread/733449
 - TestFlight, Provisioning Profiles, and the Mac App Store: https://developer.apple.com/forums/thread/733942

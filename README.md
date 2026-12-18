@@ -25,7 +25,11 @@ This skill makes the agent find the real cause first, then fix it at the source.
 - **Explicit access groups** for anything shared between an app and its extensions or helpers.
 - **Stop and ask** when a step needs something only you have: a certificate, a password, a click on Always Allow.
 
-It also covers command-line tools and daemons that cannot use the modern keychain, tests, Touch ID items, signing prompts on build machines, release builds that fail where Debug works, migrating old items, and a symptom-to-cause table.
+It also covers command-line tools and daemons that cannot use the modern keychain, tests, Touch ID and Face ID items, signing prompts on build machines, release builds that fail where Debug works, migrating old items, and a symptom-to-cause table.
+
+## macOS and iOS
+
+Most of the pain is on the Mac, so most of the skill is too. iOS has its own section: simulator entitlements, extensions and app groups, reads on a locked device, what survives a backup or a reinstall, Face ID setup, and what happens to stored items when an app changes teams.
 
 ## Install options
 
